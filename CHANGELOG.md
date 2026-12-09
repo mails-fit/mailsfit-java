@@ -1,13 +1,6 @@
 # Changelog
 
-All notable changes to this SDK are documented here.
-Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
+## 0.1.0
 
-## [Unreleased]
-
-## [0.1.0] - TBD
-### Added
-- Initial release: single verify, bulk verify (async job), job status + results, usage, ping.
-- Typed models (both EmailZeno + Emailable-compatible fields) and typed exception hierarchy under `com.emailzeno.errors`.
-- GET-only auto-retry with backoff; HTTPS-enforced base URL.
-- `EmailZenoClient.Builder`, `waitForJob`, `verifyBulk` CSV convenience overload, `autoresponders()` namespace.
+- First release: verify (single, no-wait, batch), credits, lists (create, upload, progress, download, monitoring), REST hooks with webhook signature verification, blocklist monitors, enrich, placement tests, tools, email finder, domain search and finder tasks.
+- Blocking and `CompletableFuture` APIs, typed errors, retries of 429/503 honouring `Retry-After`.

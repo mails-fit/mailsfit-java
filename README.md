@@ -1,151 +1,143 @@
-# EmailZeno Java SDK
+# mails.fit Java SDK
 
-Official Java client for the [EmailZeno](https://emailzeno.com) real-time SMTP email verification API.
-Every probe uses `EHLO → MAIL FROM → RCPT TO → QUIT` — no `DATA` is ever sent, so your sender reputation stays clean.
-
-Zero HTTP dependencies (uses the built-in `java.net.http.HttpClient`, JDK 11+), Jackson for JSON, Java 11+.
+Official Java client for the [mails.fit](https://mails.fit) email verification API. Java 11+, works from Kotlin, one dependency (Jackson). Full API guides: https://mails.fit/docs
 
 ## Install
 
-### Gradle
-
-```groovy
-dependencies {
-    implementation 'com.emailzeno:emailzeno:0.1.0'
-}
-```
-
-### Maven
+Maven:
 
 ```xml
 <dependency>
-    <groupId>com.emailzeno</groupId>
-    <artifactId>emailzeno</artifactId>
-    <version>0.1.0</version>
+  <groupId>fit.mails</groupId>
+  <artifactId>mailsfit</artifactId>
+  <version>0.1.0</version>
 </dependency>
+```
+
+Gradle:
+
+```kotlin
+implementation("fit.mails:mailsfit:0.1.0")
 ```
 
 ## Quickstart
 
 ```java
-import com.emailzeno.EmailZenoClient;
-import com.emailzeno.model.VerifyResult;
-
-EmailZenoClient client = EmailZenoClient.builder("ec_live_your_api_key").build();
-
-VerifyResult result = client.verify("someone@example.com");
-System.out.println(result.status + " " + result.qualityScore + " " + result.isDeliverable());
-```
-
-`result` exposes both EmailZeno fields (`status`, `qualityScore`, `signals`, …) and Emailable-compatible
-aliases (`state`, `reason`, `score`, …) as public fields. Use `result.isDeliverable()` / `isRisky()` /
-`isValid()` for quick booleans. Fields map to the API's snake_case names automatically (e.g. `smtpCode`
-<-> `smtp_code`).
-
-## Bulk verification
-
-Bulk is asynchronous: submit returns a **job handle** (not results). Poll for results.
-
-```java
-import com.emailzeno.model.VerifyBulkResponse;
-import com.emailzeno.model.JobStatus;
-import com.emailzeno.WaitForJobOptions;
-
+import fit.mails.MailsFitClient;
+import fit.mails.model.EmailList;
+import fit.mails.model.Verification;
 import java.util.List;
 
-VerifyBulkResponse job = client.verifyBulk(List.of("a@example.com", "b@example.com"));
-// or: client.verifyBulk("a@example.com\nb@example.com"); // CSV string, split SDK-side
+MailsFitClient client = new MailsFitClient(); // reads MAILSFIT_API_KEY
 
-if (!job.isTestModeResult()) {
-    // live mode: async job handle
-    JobStatus finished = client.waitForJob(job.jobId, new WaitForJobOptions().timeoutMs(300_000));
-    var page1 = client.getJobResults(finished.id, 1, 50);
-    System.out.println(page1.data);
-} else {
-    // test mode (ec_test_ keys): results are inlined, no jobId
-    System.out.println(job.results);
-}
+// One address. Waits for the result, polling if the check takes longer than the server wait.
+Verification v = client.verify("jane@example.com");
+System.out.println(v.getStatus() + " " + v.getReason() + " " + v.getScore());
+
+// A list. Processing runs in the background; waitUntilDone polls until done or failed.
+EmailList list = client.lists().create(List.of("jane@example.com", "joe@example.org"), "Leads");
+EmailList done = client.lists().waitUntilDone(list.getId());
+client.lists().downloadTo(done.getId(), "deliverable", java.nio.file.Path.of("deliverable.csv"));
 ```
 
-`emails` accepts a `List<String>` (≤100,000 entries) or a CSV string that the SDK splits before sending —
-the server rejects a raw CSV string with a 422.
+Every call also has an async form returning `CompletableFuture`:
+
+```java
+client.verifyAsync("jane@example.com").thenAccept(r -> System.out.println(r.getStatus()));
+```
+
+### Kotlin
+
+```kotlin
+import fit.mails.MailsFitClient
+import fit.mails.HookEvent
+import kotlinx.coroutines.future.await
+
+val client = MailsFitClient(System.getenv("MAILSFIT_API_KEY"))
+
+val result = client.verify("jane@example.com")
+println("${result.email}: ${result.status} (${result.score})")
+
+// With coroutines (kotlinx-coroutines-jdk8):
+suspend fun check(email: String) = client.verifyAsync(email).await()
+
+client.hooks().subscribe("https://hooks.example.com/mailsfit", HookEvent.LIST_COMPLETED)
+```
+
+## Verifying webhook signatures
+
+Deliveries (account webhooks and REST hooks) carry `X-Mailsfit-Timestamp` and `X-Mailsfit-Signature: sha256=<hex HMAC-SHA256 of "{timestamp}.{body}">`. Check them against the raw request body, before parsing it:
+
+```java
+import fit.mails.Webhooks;
+
+boolean ok = Webhooks.verifyWebhookSignature(
+    rawBody,                                    // String or byte[], exactly as received
+    request.getHeader("X-Mailsfit-Signature"),
+    System.getenv("MAILSFIT_WEBHOOK_SECRET"),
+    request.getHeader("X-Mailsfit-Timestamp")); // rejects timestamps more than 5 minutes off; pass a Duration to change
+if (!ok) {
+    response.setStatus(401);
+    return;
+}
+```
 
 ## Error handling
 
-```java
-import com.emailzeno.errors.*;
+All errors extend `MailsFitException` (unchecked). API error responses are `ApiException` subclasses carrying `getStatus()`, `getCode()`, `getMessage()` and `getRequestId()`:
 
+| Status | Exception |
+|---|---|
+| 401 | `AuthenticationException` |
+| 402 | `InsufficientCreditsException` |
+| 403 | `PermissionException` |
+| 404 | `NotFoundException` |
+| 400, 422 | `ValidationException` |
+| 429 | `RateLimitException` (`getRetryAfter()`) |
+| others | `ApiException` |
+
+Connection failures are plain `MailsFitException`. Request timeouts and polling helpers that give up (`verify` on a pending check, `waitUntilDone`) throw `MailsFitTimeoutException`; the work may still finish, so fetch it again by id later.
+
+```java
 try {
-    client.verify("someone@example.com");
+    client.verify("jane@example.com");
 } catch (InsufficientCreditsException e) {
-    System.err.println("out of credits: required=" + e.getRequired() + " balance=" + e.getBalance());
-} catch (RateLimitException e) {
-    System.err.println("rate limited, retry after " + e.getRetryAfter() + "s");
-} catch (EmailZenoException e) {
-    System.err.println(e.getStatus() + " " + e.getCode() + " " + e.getMessage());
+    // add credits
+} catch (ApiException e) {
+    System.err.println(e.getStatus() + " " + e.getCode() + ": " + e.getMessage());
 }
 ```
-
-Exceptions: `AuthenticationException` (401), `InsufficientCreditsException` (402, exposes `getRequired()` /
-`getBalance()`), `PermissionException` (403, exposes `getCode()`), `ValidationException` (422, exposes
-`getErrors()`), `RateLimitException` (429, exposes `getRetryAfter()`), `ServiceUnavailableException`
-(503/504), `EmailZenoTimeoutException`, `ConnectionException` — all extend `EmailZenoException`
-(unchecked / `RuntimeException`-based).
-
-> **Retry note:** the SDK auto-retries only idempotent GETs (`429`/`503`/`5xx`, honoring `Retry-After`, up
-> to `maxRetries`). `verify` / `verifyBulk` / `autoresponders().pushJob` are **never** auto-retried — they
-> charge credits or write to third parties, so a blind retry after a timeout could double-charge or
-> duplicate work. Handle their failures yourself.
 
 ## Configuration
 
 ```java
-import java.net.http.HttpClient;
-
-EmailZenoClient client = EmailZenoClient.builder("ec_live_your_api_key")
-    .baseUrl("https://app.emailzeno.com/api") // must be https unless allowInsecure(true)
-    .timeout(15_000)      // ms, per-request
-    .bulkTimeout(60_000)  // ms, for verifyBulk submits
-    .maxRetries(2)        // GET-only auto-retry attempts
-    .userAgent("my-app/1.0")
-    .allowInsecure(false) // set true only for local http:// testing
-    .httpClient(HttpClient.newHttpClient()) // optional: inject a custom HttpClient
+MailsFitClient client = MailsFitClient.builder()
+    .apiKey("mf_live_...")                 // default: MAILSFIT_API_KEY
+    .baseUrl("https://api.mails.fit")      // https only, unless allowInsecureHttp(true)
+    .timeout(Duration.ofSeconds(30))       // per request
+    .maxRetries(2)                         // 429 and 503 (honouring Retry-After), failed GET connections
+    .pollInterval(Duration.ofSeconds(2))   // verify / waitUntilDone polling
+    .httpClient(HttpClient.newHttpClient()) // optional: proxy, executor, TLS settings
     .build();
 ```
 
-## Autoresponders (permission-gated)
+Retries use exponential backoff with jitter (capped at 8 s); a `Retry-After` longer than 60 s is returned as `RateLimitException` instead of blocking. `verify`, `verifyBatch` and list creation send a random `Idempotency-Key` per call, reused by that call's retries, so a retry never charges twice; pass your own to dedupe across processes: `client.verify(email, new VerifyOptions().idempotencyKey("order-42"))`. The API key is only sent in the `Authorization` header and never logged.
 
-Requires an OAuth-connected ESP and the `autoresponders.view` / `autoresponders.push` permissions on the key.
+## API coverage
 
-```java
-import com.emailzeno.model.*;
+| Area | Methods |
+|---|---|
+| Verify | `verify`, `verifyNoWait`, `verifyBatch` (up to 100), `getVerification`, `credits` |
+| Lists | `lists().create`, `upload` (CSV/XLSX; buffered in memory, the API caps files at 50 MB), `list`, `get`, `waitUntilDone`, `download`, `downloadTo`, `getMonitor`, `setMonitor`, `deleteMonitor` |
+| REST hooks | `hooks().subscribe`, `unsubscribe`; `Webhooks.verifyWebhookSignature` |
+| Blocklist monitors | `monitors().list`, `create`, `get`, `delete`, `verify` |
+| Enrich | `enrich(domain)`, `enrich(domain, email)` |
+| Placement tests | `placementTests().list`, `create`, `get`, `markSent` |
+| Tools | `tools().run`, `spamTrapChecker`, `emailFinder`, `domainSearch`, `getRun` |
+| Finder tasks | `finderTasks().create`, `get`, `waitUntilDone` |
 
-var connections = client.autoresponders().listConnections();
-var lists = client.autoresponders().listLists(connections.get(0).id);
-AutoresponderPush push = client.autoresponders().pushJob(
-    job.jobId,
-    new AutoresponderPushRequest(connections.get(0).id, lists.get(0).id));
-AutoresponderPush status = client.autoresponders().getPush(push.id);
-```
-
-`pushJob` is credit/ESP-write-mutating and is never auto-retried.
-
-## Migrating from Emailable
-
-Change the base URL to `https://app.emailzeno.com/api` and use an `ec_live_` key. The response includes
-Emailable-style `state` / `reason` / `score` fields, so most code needs no other change.
-
-## Get an API key
-
-Sign up at [emailzeno.com](https://emailzeno.com) → **API & Usage**. Keys are prefixed `ec_live_`
-(production) or `ec_test_` (test mode — synthetic results, no credits used, reduced response fields).
-
-## Links
-
-- API docs: https://emailzeno.com/docs
-- All SDKs: https://emailzeno.com/docs/sdks
-- OpenAPI spec: https://emailzeno.com/openapi.yaml
+An example program is in [`examples/Quickstart.java`](examples/Quickstart.java).
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT © mails.fit

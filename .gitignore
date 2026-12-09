@@ -1,8 +1,7 @@
-.gradle/
-build/
-out/
-*.iml
+target/
+cp.txt
+*.class
 .idea/
-.classpath
-.project
-.settings/
+*.iml
+.vscode/
+.DS_Store

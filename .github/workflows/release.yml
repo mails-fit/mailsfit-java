@@ -1,63 +1,33 @@
-name: Release
+name: release
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
 
 permissions:
   contents: read
 
-# DEFERRED: Sonatype Central (Maven) onboarding for `com.emailzeno` group id is
-# not complete at 0.1.0 (see sdks/RELEASE.md — Maven Central onboarding
-# section). This workflow is wired but the publish job is intentionally left
-# as a manual `workflow_dispatch`-style no-op trigger substitute: it verifies
-# the tagged build and stops short of `./gradlew publish`. Flip `if: false`
-# to `if: true` on the `publish` job once OSSRH_USERNAME/OSSRH_PASSWORD and
-# SIGNING_KEY/SIGNING_PASSWORD secrets exist and namespace verification is
-# confirmed at https://central.sonatype.com.
 jobs:
-  verify:
-    name: Verify tagged commit
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/setup-java@8df1039502a15bceb9433410b1a100fbe190c53b # v4.5.0
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@94baf225fe0a508e581a564467443d0e2379123b # v4.3.0
-        with:
-          gradle-version: "8.10"
-      - name: Test (gradle)
-        run: gradle test --no-daemon
-      - name: Build (gradle)
-        run: gradle build --no-daemon
-
   publish:
-    name: Publish to Maven Central (deferred)
-    needs: verify
     runs-on: ubuntu-latest
-    # Manual gate — see comment above. Not run until Sonatype onboarding lands.
-    if: false
-    environment: release
-    permissions:
-      contents: read
+    environment: maven-central
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/setup-java@8df1039502a15bceb9433410b1a100fbe190c53b # v4.5.0
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@94baf225fe0a508e581a564467443d0e2379123b # v4.3.0
-        with:
-          gradle-version: "8.10"
-      - name: Publish (gradle)
+          java-version: "21"
+          cache: maven
+          server-id: central
+          server-username: MAVEN_CENTRAL_USERNAME
+          server-password: MAVEN_CENTRAL_TOKEN
+          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      - name: Check tag matches pom version
+        run: test "v$(mvn -q help:evaluate -Dexpression=project.version -DforceStdout)" = "${GITHUB_REF_NAME}"
+      - name: Publish to Maven Central (Central Portal)
+        run: mvn -B -Prelease deploy
         env:
-          OSSRH_USERNAME: ${{ secrets.OSSRH_USERNAME }}
-          OSSRH_PASSWORD: ${{ secrets.OSSRH_PASSWORD }}
-          SIGNING_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
-          SIGNING_PASSWORD: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
-        run: gradle publish --no-daemon
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_TOKEN: ${{ secrets.MAVEN_CENTRAL_TOKEN }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
