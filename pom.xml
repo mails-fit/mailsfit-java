@@ -11,7 +11,7 @@
 
   <name>mails.fit Java SDK</name>
   <description>Official Java and Kotlin client for the mails.fit email verification API.</description>
-  <url>https://github.com/mailsfit/mailsfit-java</url>
+  <url>https://github.com/mails-fit/mailsfit-java</url>
 
   <licenses>
     <license>
@@ -30,9 +30,9 @@
   </developers>
 
   <scm>
-    <url>https://github.com/mailsfit/mailsfit-java</url>
-    <connection>scm:git:https://github.com/mailsfit/mailsfit-java.git</connection>
-    <developerConnection>scm:git:ssh://git@github.com/mailsfit/mailsfit-java.git</developerConnection>
+    <url>https://github.com/mails-fit/mailsfit-java</url>
+    <connection>scm:git:https://github.com/mails-fit/mailsfit-java.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/mails-fit/mailsfit-java.git</developerConnection>
   </scm>
 
   <properties>
