@@ -10,8 +10,13 @@
   <packaging>jar</packaging>
 
   <name>mails.fit Java SDK</name>
-  <description>Official Java and Kotlin client for the mails.fit email verification API.</description>
-  <url>https://github.com/mails-fit/mailsfit-java</url>
+  <description>Official mails.fit Java and Kotlin SDK: email verification API client for bulk email list cleaning, catch-all and disposable email detection, email finder, SPF/DKIM/DMARC and blacklist checks, and signed webhooks.</description>
+  <url>https://mails.fit</url>
+
+  <organization>
+    <name>mails.fit</name>
+    <url>https://mails.fit</url>
+  </organization>
 
   <licenses>
     <license>
@@ -23,7 +28,9 @@
 
   <developers>
     <developer>
+      <id>mailsfit</id>
       <name>mails.fit</name>
+      <email>support@mails.fit</email>
       <organization>mails.fit</organization>
       <organizationUrl>https://mails.fit</organizationUrl>
     </developer>
@@ -33,7 +40,18 @@
     <url>https://github.com/mails-fit/mailsfit-java</url>
     <connection>scm:git:https://github.com/mails-fit/mailsfit-java.git</connection>
     <developerConnection>scm:git:ssh://git@github.com/mails-fit/mailsfit-java.git</developerConnection>
+    <tag>HEAD</tag>
   </scm>
+
+  <issueManagement>
+    <system>GitHub Issues</system>
+    <url>https://github.com/mails-fit/mailsfit-java/issues</url>
+  </issueManagement>
+
+  <ciManagement>
+    <system>GitHub Actions</system>
+    <url>https://github.com/mails-fit/mailsfit-java/actions</url>
+  </ciManagement>
 
   <properties>
     <maven.compiler.release>11</maven.compiler.release>
